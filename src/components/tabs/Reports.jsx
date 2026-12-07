@@ -8,6 +8,7 @@ import TaskTimelineChart from '../reports/TaskTimelineChart';
 import UpdatedHeatmap from '../reports/UpdatedHeatmap';
 import DueTimelineChart from '../reports/DueTimelineChart';
 import DueHeatmap from '../reports/DueHeatmap';
+import VideoDurationHeatmap from '../reports/VideoDurationHeatmap';
 import VideosByDurationChart from '../reports/VideosByDurationChart';
 import VideosByDueDateChart from '../reports/VideosByDueDateChart';
 import VideoSpotlightReport from '../reports/VideoSpotlightReport';
@@ -477,7 +478,7 @@ function Reports({ onNavigateTo }) {
           {/* Section 3: Graphs */}
           <details className="results-details">
             <summary>Graphs</summary>
-            {selectedReport !== 'dueHeatmap' && (
+            {selectedReport !== 'dueHeatmap' && selectedReport !== 'videoDurationHeatmap' && (
               <div style={{ display: 'flex', gap: 'var(--spacing-sm, 8px)', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '1rem' }}>
                 <div className="form-group" style={{ flex: '1 1 120px', marginBottom: 0 }}>
                   <label htmlFor="report-select">Report</label>
@@ -491,6 +492,7 @@ function Reports({ onNavigateTo }) {
                     <option value="parentChild">Parent / Child</option>
                     <option value="heatmap">Updated Heatmap</option>
                     <option value="timeline">Updated Timeline</option>
+                    <option value="videoDurationHeatmap">Video Duration Heatmap</option>
                     <option value="videosByDueDate">Videos by Due Date</option>
                     <option value="videosByDuration">Videos by Duration</option>
                     <option value="videoSpotlight">Video Spotlight</option>
@@ -556,6 +558,7 @@ function Reports({ onNavigateTo }) {
                         <option value="parentChild">Parent / Child</option>
                         <option value="heatmap">Updated Heatmap</option>
                         <option value="timeline">Updated Timeline</option>
+                        <option value="videoDurationHeatmap">Video Duration Heatmap</option>
                         <option value="videosByDueDate">Videos by Due Date</option>
                         <option value="videosByDuration">Videos by Duration</option>
                         <option value="videoSpotlight">Video Spotlight</option>
@@ -605,6 +608,48 @@ function Reports({ onNavigateTo }) {
                       />
                     </div>
                   </>
+                }
+              />
+            )}
+            {selectedReport === 'videoDurationHeatmap' && (
+              <VideoDurationHeatmap
+                tasks={filteredTasks}
+                onDateClick={(d) => handleHeatmapDateClick(d, 'due')}
+                dateStart={dateFilterField === 'due' ? dateStart : ''}
+                dateEnd={dateFilterField === 'due' ? dateEnd : ''}
+                controls={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="report-select" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 0 }}>Report</label>
+                    <select
+                      id="report-select"
+                      value={selectedReport}
+                      onChange={e => setSelectedReport(e.target.value)}
+                      style={{ margin: 0 }}
+                    >
+                      <option value="dueHeatmap">Due Date Heatmap</option>
+                      <option value="dueTimeline">Due Date Timeline</option>
+                      <option value="parentChild">Parent / Child</option>
+                      <option value="heatmap">Updated Heatmap</option>
+                      <option value="timeline">Updated Timeline</option>
+                      <option value="videoDurationHeatmap">Video Duration Heatmap</option>
+                      <option value="videosByDueDate">Videos by Due Date</option>
+                      <option value="videosByDuration">Videos by Duration</option>
+                      <option value="videoSpotlight">Video Spotlight</option>
+                    </select>
+                  </div>
+                }
+                trailingControls={
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label htmlFor="filter-text" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: 0 }}>Filter</label>
+                    <input
+                      id="filter-text"
+                      type="text"
+                      value={filterText}
+                      onChange={e => setFilterText(e.target.value)}
+                      placeholder="Filter tasks..."
+                      style={{ margin: 0 }}
+                    />
+                  </div>
                 }
               />
             )}
