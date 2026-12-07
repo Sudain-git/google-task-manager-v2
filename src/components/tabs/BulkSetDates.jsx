@@ -47,9 +47,9 @@ function BulkSetDates({ initialTaskIds, initialSearchTerm, initialListId }) {
 
   // Due date assignment states
   const [startDate, setStartDate] = useState('');
-  const [frequency, setFrequency] = useState('interval'); // 'same', 'interval'
+  const [frequency, setFrequency] = useState('interval'); // 'same', 'interval', 'fillOpenDates', 'clear'
   const [intervalAmount, setIntervalAmount] = useState(1);
-  const [intervalUnit, setIntervalUnit] = useState('days'); // 'days', 'weeks', 'months'
+  const [intervalUnit, setIntervalUnit] = useState('days'); // 'days', 'weekdays', 'weekends', 'weeks', 'months'
   
   // Processing states
   const [isLoading, setIsLoading] = useState(false);
@@ -437,53 +437,115 @@ function handleClear() {
       // All tasks get the same date
       return date;
     } else if (freq === 'interval') {
-      // Add interval * taskIndex
-      const totalAmount = amount * taskIndex;
-
-      if (unit === 'days') {
-        date.setDate(date.getDate() + totalAmount);
-      } else if (unit === 'weekdays') {
-        // First, move start date to a weekday if it's on a weekend
-        let dayOfWeek = date.getDay();
-        while (dayOfWeek === 0 || dayOfWeek === 6) {
-          date.setDate(date.getDate() + 1);
-          dayOfWeek = date.getDay();
-        }
-        // Then add totalAmount weekdays
-        let weekdaysAdded = 0;
-        while (weekdaysAdded < totalAmount) {
-          date.setDate(date.getDate() + 1);
-          dayOfWeek = date.getDay();
-          if (dayOfWeek !== 0 && dayOfWeek !== 6) {
-            weekdaysAdded++;
-          }
-        }
-      } else if (unit === 'weekends') {
-        // First, move start date to a weekend day if it's on a weekday
-        let dayOfWeek = date.getDay();
-        while (dayOfWeek !== 0 && dayOfWeek !== 6) {
-          date.setDate(date.getDate() + 1);
-          dayOfWeek = date.getDay();
-        }
-        // Then add totalAmount weekend days
-        let weekendsAdded = 0;
-        while (weekendsAdded < totalAmount) {
-          date.setDate(date.getDate() + 1);
-          dayOfWeek = date.getDay();
-          if (dayOfWeek === 0 || dayOfWeek === 6) {
-            weekendsAdded++;
-          }
-        }
-      } else if (unit === 'weeks') {
-        date.setDate(date.getDate() + (totalAmount * 7));
-      } else if (unit === 'months') {
-        date.setMonth(date.getMonth() + totalAmount);
-      }
-
-      return date;
+      return getSlotDate(startDateStr, taskIndex, amount, unit);
     }
 
     return date;
+  }
+
+  /**
+   * Date of slot k: start date + (k * amount) units.
+   * Months are computed from the original start day and clamped to month end
+   * (Jan 31 → Feb 28 → Mar 31), so the day never drifts.
+   */
+  function getSlotDate(startDateStr, slotIndex, amount, unit) {
+    const [year, month, day] = startDateStr.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    const totalAmount = amount * slotIndex;
+
+    if (unit === 'days') {
+      date.setDate(date.getDate() + totalAmount);
+    } else if (unit === 'weekdays') {
+      // First, move start date to a weekday if it's on a weekend
+      let dayOfWeek = date.getDay();
+      while (dayOfWeek === 0 || dayOfWeek === 6) {
+        date.setDate(date.getDate() + 1);
+        dayOfWeek = date.getDay();
+      }
+      // Then add totalAmount weekdays
+      let weekdaysAdded = 0;
+      while (weekdaysAdded < totalAmount) {
+        date.setDate(date.getDate() + 1);
+        dayOfWeek = date.getDay();
+        if (dayOfWeek !== 0 && dayOfWeek !== 6) {
+          weekdaysAdded++;
+        }
+      }
+    } else if (unit === 'weekends') {
+      // First, move start date to a weekend day if it's on a weekday
+      let dayOfWeek = date.getDay();
+      while (dayOfWeek !== 0 && dayOfWeek !== 6) {
+        date.setDate(date.getDate() + 1);
+        dayOfWeek = date.getDay();
+      }
+      // Then add totalAmount weekend days
+      let weekendsAdded = 0;
+      while (weekendsAdded < totalAmount) {
+        date.setDate(date.getDate() + 1);
+        dayOfWeek = date.getDay();
+        if (dayOfWeek === 0 || dayOfWeek === 6) {
+          weekendsAdded++;
+        }
+      }
+    } else if (unit === 'weeks') {
+      date.setDate(date.getDate() + (totalAmount * 7));
+    } else if (unit === 'months') {
+      const targetMonthIndex = (month - 1) + totalAmount;
+      const daysInTargetMonth = new Date(year, targetMonthIndex + 1, 0).getDate();
+      return new Date(year, targetMonthIndex, Math.min(day, daysInTargetMonth));
+    }
+
+    return date;
+  }
+
+  /** Local-date key (YYYY-MM-DD) for a Date built from local components */
+  function toDateKey(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /**
+   * Fill open dates: pack selected tasks into slots from the start date, one task per
+   * slot. Slots already holding an unselected, incomplete task from the
+   * current list are skipped. See docs/fill-open-dates-spec.md.
+   *
+   * @param {Array} tasksInSortOrder - selected tasks, in the Sort dropdown's order
+   * @returns {Array<{task, date}>} in placement order
+   */
+  function computeFillOpenDatesAssignments(tasksInSortOrder) {
+    // Order: tasks with a due date by date (stable sort keeps Sort-dropdown order
+    // for ties), then tasks without a due date in Sort-dropdown order.
+    const dated = tasksInSortOrder
+      .filter(t => t.due)
+      .sort((a, b) => a.due.slice(0, 10).localeCompare(b.due.slice(0, 10)));
+    const undated = tasksInSortOrder.filter(t => !t.due);
+    const ordered = [...dated, ...undated];
+
+    // Dates taken by unselected tasks (allTasks already excludes completed).
+    // Google Tasks stores due as midnight UTC, so the first 10 chars are the date.
+    const selectedIds = new Set(tasksInSortOrder.map(t => t.id));
+    const occupied = new Set();
+    for (const t of allTasks) {
+      if (selectedIds.has(t.id) || !t.due || t.status === 'completed') continue;
+      occupied.add(t.due.slice(0, 10));
+    }
+
+    const assignments = [];
+    let slotIndex = 0;
+
+    for (const task of ordered) {
+      let slotDate = getSlotDate(startDate, slotIndex, intervalAmount, intervalUnit);
+      while (occupied.has(toDateKey(slotDate))) {
+        slotIndex++;
+        slotDate = getSlotDate(startDate, slotIndex, intervalAmount, intervalUnit);
+      }
+      assignments.push({ task, date: slotDate });
+      slotIndex++;
+    }
+
+    return assignments;
   }
 
   /**
@@ -519,6 +581,16 @@ function handleClear() {
           taskId: task.id,
           updates: {
             due: null
+          }
+        }));
+      } else if (frequency === 'fillOpenDates') {
+        console.log('[BulkSetDates] Filling open dates...');
+        setProgress({ current: 0, total: tasksToUpdate.length });
+
+        updates = computeFillOpenDatesAssignments(tasksToUpdate).map(({ task, date }) => ({
+          taskId: task.id,
+          updates: {
+            due: date.toISOString()
           }
         }));
       } else {
@@ -1312,6 +1384,7 @@ function handleClear() {
               >
                 <option value="same">Same date for all</option>
                 <option value="interval">Interval</option>
+                <option value="fillOpenDates">Fill open dates</option>
                 <option value="clear">Clear due date</option>
               </select>
             </div>
@@ -1483,11 +1556,17 @@ function handleClear() {
                 </>
               ) : (
                 <>
-                  {sortedTasks
-                    .filter(task => selectedTasks.includes(task.id))
+                  {(() => {
+                    const selectedInOrder = sortedTasks.filter(task => selectedTasks.includes(task.id));
+                    return frequency === 'fillOpenDates'
+                      ? computeFillOpenDatesAssignments(selectedInOrder)
+                      : selectedInOrder.map((task, index) => ({
+                          task,
+                          date: calculateDueDate(startDate, index, frequency, intervalAmount, intervalUnit)
+                        }));
+                  })()
                     .slice(0, 5)
-                    .map((task, index) => {
-                      const dueDate = calculateDueDate(startDate, index, frequency, intervalAmount, intervalUnit);
+                    .map(({ task, date: dueDate }, index) => {
                       return (
                         <div
                           key={task.id}
@@ -1513,6 +1592,11 @@ function handleClear() {
                             fontWeight: '700',
                             color: 'var(--accent-primary)'
                           }}>
+                            {frequency === 'fillOpenDates' && (
+                              <span style={{ fontWeight: '400', color: 'var(--text-tertiary)' }}>
+                                {task.due ? new Date(task.due.slice(0, 10) + 'T00:00:00').toLocaleDateString() : '(no date)'}{' '}
+                              </span>
+                            )}
                             → {dueDate.toLocaleDateString()}
                           </span>
                         </div>
